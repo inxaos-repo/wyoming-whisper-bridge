@@ -34,6 +34,7 @@ class WhisperBridgeHandler(AsyncEventHandler):
         wyoming_info: Info,
         whisper_url: str,
         model: str,
+        language: str = "en",
         *args,
         **kwargs,
     ) -> None:
@@ -41,6 +42,7 @@ class WhisperBridgeHandler(AsyncEventHandler):
         self.wyoming_info = wyoming_info
         self.whisper_url = whisper_url
         self.model = model
+        self.default_language = self.language = language
         self.audio_buffer = bytearray()
         self.audio_rate = 16000
         self.audio_width = 2
@@ -73,7 +75,9 @@ class WhisperBridgeHandler(AsyncEventHandler):
             return True
 
         if Transcribe.is_type(event.type):
-            # Just a signal that transcription is wanted — audio follows
+            # Transcription is wanted, audio follows. Home Assistant says in which language; without it Whisper guesses, and music became "Музыка".
+            wanted = (Transcribe.from_event(event).language or "").replace("_", "-").split("-")[0].lower()
+            self.language = wanted if wanted.isalpha() else self.default_language
             return True
 
         return True
@@ -99,6 +103,7 @@ class WhisperBridgeHandler(AsyncEventHandler):
                     content_type="audio/wav",
                 )
                 form.add_field("model", self.model)
+                form.add_field("language", self.language)
 
                 async with session.post(
                     f"{self.whisper_url}/v1/audio/transcriptions",
@@ -121,6 +126,7 @@ async def main() -> None:
     parser = argparse.ArgumentParser(description="Wyoming bridge for faster-whisper")
     parser.add_argument("--whisper-url", required=True, help="faster-whisper API URL")
     parser.add_argument("--model", default="Systran/faster-whisper-large-v3", help="Model name")
+    parser.add_argument("--language", default="en", help="Language if the client doesn't name one")
     parser.add_argument("--uri", default="tcp://0.0.0.0:10300", help="Wyoming server URI")
     parser.add_argument("--debug", action="store_true", help="Enable debug logging")
     args = parser.parse_args()
@@ -158,6 +164,7 @@ async def main() -> None:
             wyoming_info,
             args.whisper_url,
             args.model,
+            args.language,
         )
     )
 
